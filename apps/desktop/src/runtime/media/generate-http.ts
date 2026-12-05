@@ -82,8 +82,21 @@ export function httpFailure(status: number, what: string): WorkforceError {
 
 /** Header and body timeouts of the media agent: longer than every call deadline (video 6 min + grace); the call's own timer ends it. */
 export const MEDIA_SOCKET_MS = 10 * 60_000;
-const NODE_DISPATCHER = Symbol.for('undici.globalDispatcher.1');
+/**
+ * Where Node's fetch keeps its global dispatcher, newest first: undici 8 (Node 26+) stores its Agent under
+ * `.2` and leaves a legacy `Dispatcher1Wrapper` under `.1`; undici 6/7 store the Agent under `.1`.
+ */
+const NODE_DISPATCHERS = [Symbol.for('undici.globalDispatcher.2'), Symbol.for('undici.globalDispatcher.1')];
 let mediaAgent: object | null | undefined;
+
+/** The constructor of Node's own fetch agent, or undefined when no known global dispatcher holds one. */
+function nodeAgentClass(): (new (options: object) => object) | undefined {
+  for (const key of NODE_DISPATCHERS) {
+    const Agent = ((globalThis as Record<symbol, unknown>)[key] as { constructor?: unknown } | undefined)?.constructor;
+    if (typeof Agent === 'function' && /^(?:Agent|EnvHttpProxyAgent)$/.test(Agent.name)) return Agent as new (options: object) => object;
+  }
+  return undefined;
+}
 
 /**
  * The fetch dispatcher for media exchanges: an agent of Node's own fetch (undici is no dependency, so its
@@ -95,9 +108,9 @@ export function mediaDispatcher(): object | undefined {
     mediaAgent = null;
     try {
       void globalThis.Response; // loads Node's fetch module, which installs its global dispatcher
-      const Agent = ((globalThis as Record<symbol, unknown>)[NODE_DISPATCHER] as { constructor?: unknown } | undefined)?.constructor;
-      if (typeof Agent === 'function' && /^(?:Agent|EnvHttpProxyAgent)$/.test(Agent.name)) {
-        const agent = new (Agent as new (options: object) => object)({ headersTimeout: MEDIA_SOCKET_MS, bodyTimeout: MEDIA_SOCKET_MS });
+      const Agent = nodeAgentClass();
+      if (Agent) {
+        const agent = new Agent({ headersTimeout: MEDIA_SOCKET_MS, bodyTimeout: MEDIA_SOCKET_MS });
         if (typeof (agent as { dispatch?: unknown }).dispatch === 'function') mediaAgent = agent;
       }
     } catch { mediaAgent = null; }

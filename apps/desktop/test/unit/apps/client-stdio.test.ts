@@ -10,15 +10,26 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { connectMcp, McpTimeout } from '../../../src/runtime/apps/client/index.ts';
+import { connectMcp, defaultSpawner, McpTimeout } from '../../../src/runtime/apps/client/index.ts';
 import { redactLine } from '../../../src/runtime/apps/client/stdio.ts';
 import { McpTransportError, type McpConnection, type StdioChild, type StdioSpawner } from '../../../src/runtime/apps/types.ts';
 
 const FIXTURE = fileURLToPath(new URL('../../fixtures/apps/fake-stdio-server.mjs', import.meta.url));
 const CLIENT = { clientInfo: { name: 'workforce', version: '0.2.0' } };
 
-function open(mode: string, env?: Record<string, string>, timeoutMs?: number): Promise<McpConnection> {
-  return connectMcp({ kind: 'stdio', command: process.execPath, args: [FIXTURE, mode], env }, { ...CLIENT, timeoutMs });
+function open(mode: string, env?: Record<string, string>, timeoutMs?: number, spawn?: StdioSpawner): Promise<McpConnection> {
+  return connectMcp({ kind: 'stdio', command: process.execPath, args: [FIXTURE, mode], env }, { ...CLIENT, timeoutMs, ...(spawn ? { spawn } : {}) });
+}
+
+/** The default spawner, counting kill() calls – close() proves "ended on stdin EOF" by never killing, not by a stopwatch. */
+function countingSpawner(): { spawn: StdioSpawner; kills: () => number } {
+  let kills = 0;
+  const spawn: StdioSpawner = (command, args, options) => {
+    const child = defaultSpawner(command, args, options);
+    const kill = child.kill.bind(child);
+    return Object.assign(child, { kill: () => { kills++; return kill(); } });
+  };
+  return { spawn, kills: () => kills };
 }
 
 async function state(connection: McpConnection): Promise<{ replies: Array<{ id: string; error?: { code: number } }>; cancelled: Array<{ requestId: number; reason: string }>; initialized: boolean }> {
@@ -26,8 +37,9 @@ async function state(connection: McpConnection): Promise<{ replies: Array<{ id: 
   return JSON.parse((result.content[0] as { text: string }).text);
 }
 
-test('stdio handshake through log lines and split chunks; tools; a server request gets -32601; list_changed; close is quick', async () => {
-  const connection = await open('normal');
+test('stdio handshake through log lines and split chunks; tools; a server request gets -32601; list_changed; close needs no kill', async () => {
+  const counting = countingSpawner();
+  const connection = await open('normal', undefined, undefined, counting.spawn);
   try {
     assert.deepEqual(connection.info, { protocolVersion: '2025-06-18', name: 'stdio-fake', version: '0.1' });
     let changed = 0;
@@ -41,9 +53,8 @@ test('stdio handshake through log lines and split chunks; tools; a server reques
     assert.equal(seen.initialized, true, 'notifications/initialized was sent');
     assert.deepEqual(seen.replies, [{ jsonrpc: '2.0', id: 'srv-1', error: { code: -32601, message: 'Not supported by this client.' } }]);
   } finally {
-    const started = Date.now();
     await connection.close();
-    assert.ok(Date.now() - started < 1_900, 'the program ended on stdin EOF, no kill wait');
+    assert.equal(counting.kills(), 0, 'the program ended on stdin EOF, no kill needed');
   }
 });
 
@@ -101,7 +112,8 @@ test('a program that dies at start: its error line, with tokens and the app\'s o
 });
 
 test('a program that only prints text: the handshake times out with a hint; 2024-11-05 over stdio is accepted', async () => {
-  const error = await open('garbage', undefined, 300).catch((caught: unknown) => caught);
+  // the window must outlast the fixture's start under a loaded gate, or the timeout comes before the garbage line
+  const error = await open('garbage', undefined, 3_000).catch((caught: unknown) => caught);
   assert.ok(error instanceof McpTimeout);
   assert.equal(error.message, 'The app\'s program wrote text that is not MCP.');
   const old = await open('old');
