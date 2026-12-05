@@ -27,8 +27,17 @@ after(() => TEMP.cleanup());
 
 const OPENS = new Set(['thread/start', 'thread/resume']);
 
+/**
+ * Waits (real setImmediate turns, never the mocked setTimeout) until `done` holds; fails after 10 s of real time.
+ * A fixed count of turns ran out on a loaded gate before thread/start was sent: the mocked clock then moved before
+ * the open's timer existed, that timer never fired and the file hung for good instead of failing.
+ */
 async function until(done: () => boolean): Promise<void> {
-  for (let i = 0; i < 200 && !done(); i++) await tick();
+  const deadline = Date.now() + 10_000;
+  while (!done()) {
+    if (Date.now() > deadline) assert.fail('the fake app-server never got the thread open');
+    await tick();
+  }
 }
 
 /** An app-server that never answers thread/start or thread/resume (`refuse`: answers thread/start with an error instead). */
