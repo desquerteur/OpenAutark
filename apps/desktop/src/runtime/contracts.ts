@@ -108,7 +108,7 @@ export interface ChatService {
   summary(id: string): ConversationSummary;
   members(id: string): Member[];
   /** `settings` (C2): applied at creation, so a hidden or system chat never shows in the main list first. */
-  create(input: { title?: string; agentIds: string[]; humans?: boolean; people?: string[]; createdBy: string; spaceId?: string; lead?: string; settings?: Partial<ConversationSettings> }): Conversation; // people (F-52): person ids, members as 'human'
+  create(input: { taskThreadId?: string; title?: string; agentIds: string[]; humans?: boolean; people?: string[]; createdBy: string; spaceId?: string; lead?: string; settings?: Partial<ConversationSettings> }): Conversation; // people (F-52): person ids, members as 'human'
   update(id: string, patch: { title?: string; pinned?: boolean; settings?: Partial<ConversationSettings> }, by: string): Conversation;
   setMembers(id: string, change: { add?: string[]; remove?: string[]; lead?: string }, by: string): Member[];
   archive(id: string): void;

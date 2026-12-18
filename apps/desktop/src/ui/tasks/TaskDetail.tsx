@@ -26,6 +26,7 @@ import { RunAgain } from './RunAgain.tsx';
 import { ResultView } from './ResultView.tsx';
 import { TitleField } from './TaskFields.tsx';
 import { TaskHistory } from './TaskHistory.tsx';
+import { TaskThread } from './TaskThread.tsx';
 import { TaskPlan } from './TaskPlan.tsx';
 import { useTask } from './task-cache.ts';
 import { canOpenChat, openTaskInChat, selectTask } from './jump.ts';
@@ -86,6 +87,7 @@ export function TaskDetail(props: { taskId: string; onClose: () => void; onOpen?
           )}
           <TaskQuestions task={task} />
           <TaskReply task={task} />
+          <TaskThread key={task.id} task={task} />
           {task.progress.total > 0 && (
             <section class="task-detail-steps" aria-label="Steps">
               <div class="task-progress">

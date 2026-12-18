@@ -41,7 +41,7 @@ export function createConversation(deps: CreateDeps, input: Parameters<ChatServi
   if (!agentIds.length && !withHuman && !people.length) throw new WorkforceError('bad_request', 'A chat needs at least one member.');
   const title = input.title?.trim() ?? '';
   const conversation: Conversation = {
-    id: newId('ch', now),
+    id: input.taskThreadId ?? newId('ch', now), // internal only: concurrent task threads on linked PCs
     // B-050 K2: without a given title a chat stays untitled – each viewer sees the other members' names
     // (shared/text/chat-names.ts displayTitle) until a first human message names it (chat/service.ts deriveTitle).
     title,

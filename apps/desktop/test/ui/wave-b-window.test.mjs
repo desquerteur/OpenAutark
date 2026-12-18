@@ -87,6 +87,31 @@ test('Work: one bundled card for one question, one answer for all; linked plan p
   await history.getByRole('button', { name: 'Hide recent activity' }).click();
   await answer.waitFor({ state: 'detached' });
 
+  // Open the card's thread with the keyboard on the phone and again on desktop.
+  // Just looking at the task does not make one. Opening it posts nothing.
+  const rooms = async () => (await rpc.call('chats.list', {})).filter(row => row.settings.anchorId === flyer.messageId);
+  assert.equal((await rooms()).length, 0);
+  let roomId;
+  for (const width of [360, 1280]) {
+    if (width === 1280) {
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.isVisible()).setSize(1280, 820));
+      await page.evaluate(id => { location.hash = '#/tasks?task=' + id; }, flyer.id);
+    }
+    const discussion = page.locator('.tasks-detail .task-thread');
+    await discussion.waitFor();
+    assert.ok(await discussion.evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert.ok((await discussion.innerText()).includes(agent.name));
+    await discussion.getByRole('button', { name: 'Open task thread' }).press('Enter');
+    await page.locator('.thread-column .composer-area textarea').waitFor();
+    const rows = await rooms();
+    assert.equal(rows.length, 1);
+    roomId ??= rows[0].id;
+    assert.equal(rows[0].id, roomId);
+    assert.equal((await rpc.call('messages.list', { conversationId: roomId })).length, 0);
+    if (shots) await page.screenshot({ path: path.join(shots, 'waveb-thread-' + width + '.png') });
+  }
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.isVisible()).setSize(360, 820));
+
   // A plan point handed over: its pill in the detail names the owner and the task state, opens it, ticks with it.
   const holder = await rpc.call('tasks.create', { title: 'Ship the release', to: agent.id, plan: ['Write notes', 'Build installer'] });
   await rpc.call('tasks.handOverItem', { id: holder.id, itemId: 'p2', to: 'human' });

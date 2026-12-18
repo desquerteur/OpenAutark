@@ -178,3 +178,6 @@ A queued chat message gets a quiet status line naming only the paused recipients
 ## Phone · Waiting messages (#121)
 
 Use the existing own-message bubble, clock and muted 12px status row; place Review and Delete beside the waiting reason. Memory-only text has an explicit loss warning. The sent bubble shows written and arrival times on a wrapping secondary line. For review use one native 500px dialog (viewport minus 32px on narrow screens), scrollable entries with 12px vertical padding, 6px grid spacing, themed dividers and wrapping message text. Show chat and date above each message, secondary Delete and Send buttons 8px apart, Delete all and Send all in the fixed footer. Closing never sends.
+
+### Task discussions (#53)
+Under the short reply, a standard text button opens the task card’s thread. Beside it the audience uses 12px muted text, wrapping with a 4px row gap and an 8px column gap. Standard focus token, 2px outline and offset; 44px minimum touch height. The chat side panel and phone sheet are unchanged. No extra badges or timeline copies.

@@ -9,8 +9,10 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { SystemChat } from '../../../shared/model/chat.ts';
 import type { TaskView } from '../../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import { isPersonScope } from '../../security/rpc-guard.ts';
+import { taskThread } from '../../tasks/thread.ts';
 import { onlyMe } from '../../tasks/access.ts';
-import { id, input, notFound, onlyKeys, optText } from '../params.ts';
+import { id, ids, input, notFound, onlyKeys, optText } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
 const TASKS = { capability: 'tasks' } as const;
@@ -32,8 +34,14 @@ function share(services: RuntimeServices, task: TaskView, conversationId: string
   });
 }
 
-/** Registers tasks.share; `taskOf` is tasks.ts's owner-visible task lookup. */
+/** Registers tasks.share and tasks.thread; `taskOf` is tasks.ts's owner-visible task lookup. */
 export function registerTaskLinks(table: HandlerTable, taskOf: (services: RuntimeServices, taskId: string) => TaskView): void {
+  table.add('tasks.thread', (params, ctx) => {
+    if (!isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Open task threads from Work.');
+    const o = input(params);
+    onlyKeys(o, ['id', 'conversationId', 'messageId', 'agentIds']);
+    return taskThread(ctx.services, taskOf(ctx.services, id(o)), id(o, 'conversationId'), id(o, 'messageId'), ids(o, 'agentIds'));
+  }, { allCapabilities: ['tasks', 'chat'] });
   table.add('tasks.share', (params, ctx) => {
     const o = input(params);
     onlyKeys(o, ['id', 'conversationId', 'clientId']);

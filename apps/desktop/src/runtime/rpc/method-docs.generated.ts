@@ -341,6 +341,7 @@ export const METHOD_DOCS: Record<string, { params: string; note?: string }> = {
   "tasks.quickCreate": {"params":"QuickTaskParams","note":"'tasks': a quick task (runtime/tasks/quick.ts). A person target: the owner only, straight into the 1:1 chat with her."},
   "tasks.reorder": {"params":"{ ids: string[] }"},
   "tasks.share": {"params":"{ id: string; conversationId: string; clientId?: string }","note":"Posts a live reference of the task into a chat (never for an \"Only me\" task; reach-checked like an agent's chat.send {taskId})."},
+  "tasks.thread": {"params":"{ id: string; conversationId: string; messageId: string; agentIds: string[] }","note":"Open the discussion on the current task card, with its chat's members."},
   "tasks.undo": {"params":"{ id: string; changeId?: string }","note":"Ends a task: done (default; a to-do with a widget is answered) or dropped."},
   "tasks.update": {"params":"{ id: string; rev?: number; patch: Partial<Pick<Task, 'title' | 'notes' | 'dueAt' | 'priority' | 'doneWhen' | 'dependsOn' | 'sort'>> & { plan?: string[]; status?: 'open' } }","note":"`status` 'open': resume a paused task or reopen a finished one."},
   "theme.get": {"params":"void","note":"The CSS of <data>/theme.css ('' = none); open to every device – phones look the same."},
