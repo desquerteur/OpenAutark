@@ -99,29 +99,30 @@ for (const mode of ['first', 'rooms first', 'deletion first']) {
     b.h.chats.send({ conversationId: restricted.id, authorId: 'ag_mara', body: 'Restricted' });
     a.h.tasks.remove(task.id, 'human');
     for (let i = 0; i < 2; i++) await reconnect(since, mode !== 'deletion first');
-    // A first snapshot may not carry the removal to B. Check both replicas for a delta.
     for (const pc of [a, b]) {
       const { chats } = pc.h;
       assert.deepEqual(chats.messages(team.id).map(m => m.body), ['Team']);
       assert.deepEqual(chats.messages(restricted.id).map(m => m.body), ['Restricted']);
       assert.ok(chats.members(team.id).some(m => m.memberId === 'ag_max' && m.leftAt === undefined));
       assert.ok(!chats.members(restricted.id).some(m => m.memberId === 'ag_max'));
-      if (pc === a || since !== undefined) assert.equal(chats.message(task.messageId!), undefined);
+      assert.ok(!pc.h.tasks.get(task.id));
+      assert.equal(chats.message(task.messageId!), undefined);
       const children = nestChats(chats.list()).find(node => node.chat.id === chat.id)?.children;
       assert.deepEqual(children?.map(c => c.id).sort(), [team.id, restricted.id].sort(), pc.id);
     }
   });
 }
 
-test('a remote deletion detaches a discussion known only on the receiving PC', async () => {
+for (const mode of ['first', 'delta']) test('a remote deletion detaches a discussion known only on the receiving PC: ' + mode, async () => {
   const { a, b, chat, task, work, reconnect } = await pair();
-  const since = a.h.clock.now() - 1;
+  const since = mode === 'first' ? undefined : a.h.clock.now() - 1;
   const room = work(b);
   b.h.chats.send({ conversationId: room.id, authorId: 'ag_mara', body: 'Beta' });
   a.h.tasks.remove(task.id, 'human');
   await reconnect(since);
   await reconnect(since);
   for (const pc of [b, a]) {
+    assert.ok(!pc.h.tasks.get(task.id));
     assert.equal(pc.h.chats.message(task.messageId!), undefined);
     const children = nestChats(pc.h.chats.list()).find(node => node.chat.id === chat.id)?.children;
     assert.deepEqual(children?.map(c => c.id), [room.id], pc.id);
