@@ -14,6 +14,8 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { Conversation, Message } from '../../shared/model/chat.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { previewText } from '../../shared/text/chat-names.ts';
+import { threadAgents } from '../../shared/model/task-thread.ts';
+import { taskCardThread } from './task-card-thread.ts';
 import type { RuntimeServices } from '../contracts.ts';
 
 type ChildDeps = Pick<RuntimeServices, 'db' | 'chats'>;
@@ -26,6 +28,19 @@ export function childrenOf(s: Pick<RuntimeServices, 'db'>, parentId: string): st
 /** The thread on message `anchorId`, when there is one. */
 export function threadOf(s: Pick<RuntimeServices, 'db'>, anchorId: string): string | undefined {
   return s.db.get<{ id: string }>(`SELECT id FROM conversations WHERE json_extract(settings, '$.anchorId') = ? ORDER BY created_at LIMIT 1`, [anchorId])?.id;
+}
+
+/** Prefer the matching offline room. Reuse an older, random-id thread only with the same audience. */
+export function existingTaskThread(s: ChildDeps, parentId: string, anchorId: string, identity: NonNullable<ReturnType<typeof taskCardThread>>): Conversation | undefined {
+  const preferred = s.chats.get(identity.taskThreadId);
+  const found = preferred ? preferred.id : threadOf(s, anchorId);
+  if (!found) return;
+  const room = preferred ?? chatOf(s, found);
+  if (room.settings.parentId !== parentId || room.settings.anchorId !== anchorId ||
+      JSON.stringify(threadAgents(room, s.chats.members(room.id))) !== JSON.stringify(identity.agents)) {
+    throw new WorkforceError('conflict', 'The thread has different members. Check it in the original chat.');
+  }
+  return room;
 }
 
 const isActive = (s: ChildDeps, chatId: string, memberId: string) =>
@@ -87,26 +102,34 @@ export function keepThreadOf(s: ChildDeps, message: Pick<Message, 'id' | 'conver
  * The thread on message `messageId` (found, or made now: the parent's members, its lead the one who opens it when that
  * is an agent, named after the message). A message in a thread gets no thread of its own – the thread itself answers it.
  */
-export function openThread(s: ChildDeps, messageId: string, by: string, title?: string): Conversation {
+export function openThread(s: ChildDeps & Pick<RuntimeServices, 'tasks'>, messageId: string, by: string, title?: string): Conversation {
   const message = s.chats.message(messageId);
   if (!message) throw new WorkforceError('not_found', 'Message not found.', { details: { messageId } });
   const parent = chatOf(s, message.conversationId);
   checkMember(s, parent.id, by);
   if (parent.settings.anchorId) return parent; // already a thread: I answer in it
   if (parent.settings.system) throw new WorkforceError('conflict', 'This chat belongs to the app and has no threads.', { details: { conversationId: parent.id } });
-  const found = threadOf(s, messageId);
-  if (found) return chatOf(s, found);
   const members = s.chats.members(parent.id).filter((member) => member.leftAt === undefined);
+  const task = message.kind === 'task' && message.taskId ? s.tasks.get(message.taskId) : undefined;
+  const identity = task && taskCardThread(task, parent, message, members);
+  if (identity) {
+    const room = existingTaskThread(s, parent.id, messageId, identity);
+    if (room) return room;
+  } else {
+    const found = threadOf(s, messageId);
+    if (found) return chatOf(s, found);
+  }
   const agents = members.filter((member) => member.kind === 'agent').map((member) => member.memberId);
   const name = title?.trim() || previewText(message.body, message.attachments ?? [], 60) || 'Thread';
   return s.chats.create({
+    ...(identity ? { taskThreadId: identity.taskThreadId } : {}),
     title: name,
     agentIds: agents,
     humans: members.some((member) => member.memberId === HUMAN_ID),
     people: members.filter((member) => isPersonId(member.memberId)).map((member) => member.memberId),
     createdBy: by,
     ...(parent.spaceId ? { spaceId: parent.spaceId } : {}),
-    ...(agents.includes(by) ? { lead: by } : {}),
+    ...(agents.includes(by) ? { lead: by } : identity?.lead ? { lead: identity.lead } : {}),
     settings: { parentId: parent.id, anchorId: messageId, ...(parent.settings.hiddenFromList ? { hiddenFromList: true } : {}) },
   });
 }

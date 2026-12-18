@@ -66,6 +66,7 @@ test('an existing thread keeps its lead; a changed audience or moved task cannot
   assert.equal(f.chats.lead(room.id), 'ag_manager');
   f.chats.setMembers(f.chat.id, { remove: ['ag_manager'] }, 'human');
   assert.ok((await f.phone.request('tasks.thread', { ...f.request, agentIds: ['ag_ava'] })).error);
+  assert.throws(() => openThread(f.services, f.task.messageId!, 'human'), /different members/);
   const next = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
   f.db.run('UPDATE tasks SET conversation_id = ? WHERE id = ?', [next.id, f.task.id]);
   for (const conversationId of [f.chat.id, next.id]) assert.ok((await f.phone.request('tasks.thread', { ...f.request, conversationId })).error);
