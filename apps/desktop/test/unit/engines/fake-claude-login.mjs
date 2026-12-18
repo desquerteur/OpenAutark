@@ -5,11 +5,12 @@
 // Kinds by arguments: `auth status --json`, the probe (`-p --safe-mode`, answers initialize and get_usage), a turn (`-p`).
 // FAKE_MODE: '' ends by itself FAKE_SAVE_MS after its input ended ("saved", exit 0; auth status: after its answer);
 //   'hang' answers, then ignores the end of its input and never exits by itself;
+//   'hold-save' waits for the test to release the save after both accounts have answered;
 //   'slow' answers the probe only after FAKE_ANSWER_MS;
 //   a turn: an interrupt is answered only after FAKE_INTERRUPT_MS (a refresh in flight blocks it).
 // Owns: nothing in production. Never imported by src/.
 
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
 const args = process.argv.slice(2);
@@ -20,7 +21,13 @@ const home = process.env.CLAUDE_CONFIG_DIR ?? '';
 const log = (event) => appendFileSync(path.join(process.env.FAKE_DIR, 'log.jsonl'), `${JSON.stringify({ pid: process.pid, home, kind, event, at: Date.now() })}\n`);
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const keepAlive = () => setInterval(() => {}, 1000);
-const finish = () => setTimeout(() => { log('saved'); log('exit'); process.exit(0); }, saveMs);
+function finish() {
+  if (mode === 'hold-save' && !existsSync(path.join(process.env.FAKE_DIR, 'release-save'))) {
+    setTimeout(finish, 25);
+    return;
+  }
+  setTimeout(() => { log('saved'); log('exit'); process.exit(0); }, saveMs);
+}
 
 log('start');
 if (kind === 'status') {

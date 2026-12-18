@@ -11,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -115,17 +115,26 @@ test('login guard: a probe that timed out keeps its input and runs on; once it a
 });
 
 test('login guard: one Claude process per account at a time (three readings queue up); another account runs alongside', async () => {
-  const h = harness();
+  // The second account may take longer to boot than an entire save. Keep the first
+  // save pending until the other account has actually answered, not for a fixed time.
+  const h = harness({ FAKE_MODE: 'hold-save', FAKE_SAVE_MS: '0' });
   try {
     const status = h.status({ graceMs: 30_000 });
-    const readings = await Promise.all([status.read(EXE, h.acc('a')), status.read(EXE, h.acc('a')), status.read(EXE, h.acc('a')), status.read(EXE, h.acc('b'))]);
-    assert.ok(readings.every((raw) => raw.initAnswered));
-    await waitFor(() => h.started('probe').every((entry) => h.has(entry.pid, 'exit')));
-    const runs = (name: string) => h.started('probe').filter((entry) => entry.home === h.home(name)).map((entry) => ({ start: entry.at, exit: h.at(entry.pid, 'exit')! })).sort((x, y) => x.start - y.start);
-    const a = runs('a');
-    assert.equal(a.length, 3);
-    for (let i = 1; i < a.length; i++) assert.ok(a[i].start >= a[i - 1].exit, `process ${i + 1} of the account started only once process ${i} was gone`);
-    assert.ok(runs('b')[0].start < a[0].exit, 'another account is not held up');
+    const initial = status.read(EXE, h.acc('a'));
+    const queued = Promise.all([status.read(EXE, h.acc('a')), status.read(EXE, h.acc('a'))]);
+    assert.equal((await initial).initAnswered, true);
+    const [first] = h.started('probe');
+    await waitFor(() => h.has(first.pid, 'input-ended'));
+    assert.equal((await status.read(EXE, h.acc('b'))).initAnswered, true, 'another account is not held up');
+    assert.equal(h.has(first.pid, 'exit'), false, 'the first save is still pending');
+    assert.deepEqual(h.started('probe').map(entry => entry.home), [h.home('a'), h.home('b')]);
+    writeFileSync(path.join(h.dir, 'release-save'), '');
+    assert.ok((await queued).every(raw => raw.initAnswered));
+    await waitFor(() => h.started('probe').every(entry => h.has(entry.pid, 'exit')));
+    // File order proves no overlap even when two timestamps have the same millisecond.
+    const lifecycle = h.entries().filter(entry => entry.home === h.home('a') && (entry.event === 'start' || entry.event === 'exit'));
+    assert.deepEqual(lifecycle.map(entry => entry.event), ['start', 'exit', 'start', 'exit', 'start', 'exit']);
+    for (const entry of h.started('probe')) assert.ok(h.has(entry.pid, 'saved'));
     assert.equal(h.kills.length, 0);
   } finally { await h.done(); }
 });
