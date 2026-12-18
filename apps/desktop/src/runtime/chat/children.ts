@@ -92,10 +92,18 @@ export function setParent(s: ChildDeps, chatId: string, parentId: string | null,
  * beside it when that chat is itself a sub-chat (one level). No thread: nothing happens.
  */
 export function keepThreadOf(s: ChildDeps, message: Pick<Message, 'id' | 'conversationId'>): void {
-  const rooms = s.db.all<{ id: string }>(`SELECT id FROM conversations WHERE json_extract(settings, '$.anchorId') = ?`, [message.id]);
-  if (!rooms.length) return;
-  const parentOfChat = s.chats.get(message.conversationId)?.settings.parentId;
+  keepThreadsOf(s, [message.id]);
+}
+
+/** A partial snapshot can deliver a thread but not its anchor. Resolve parents from the rooms
+ * themselves and scan once for the whole batch of missing messages, not once per deletion. */
+export function keepThreadsOf(s: ChildDeps, messageIds: readonly string[]): void {
+  if (!messageIds.length) return;
+  const rooms = s.db.all<{ id: string; parent: string | null }>(
+    `SELECT id, json_extract(settings, '$.parentId') AS parent FROM conversations
+     WHERE json_extract(settings, '$.anchorId') IN (SELECT value FROM json_each(?))`, [JSON.stringify(messageIds)]);
   for (const room of rooms) {
+    const parentOfChat = room.parent ? s.chats.get(room.parent)?.settings.parentId : undefined;
     s.chats.update(room.id, { settings: { anchorId: undefined, ...(parentOfChat ? { parentId: parentOfChat } : {}) } }, SYSTEM_ID);
   }
 }

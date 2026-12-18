@@ -142,3 +142,34 @@ test('first sync keeps a thread when the card arrives later in the snapshot', as
   assert.ok(c.h.chats.message(task.messageId!));
   assert.equal(c.h.chats.get(room.id)?.settings.anchorId, task.messageId);
 });
+
+test('an interrupted snapshot retains replies when a third PC deletes the missing card before reverse sync', async () => {
+  const { net, a, b, task, chat, work } = await pair();
+  const room = work(a);
+  await settle();
+  const c = makePc(net, 'dev_c');
+  link(a, c);
+  const receive = c.handlers.get('sync.rows')!;
+  c.handlers.set('sync.rows', async (params, from) => {
+    const result = await receive(params, from);
+    if (c.h.chats.get(room.id)) net.up = false;
+    return result;
+  });
+  net.up = true;
+  assert.equal(await a.sync.catchUp(c.id, undefined), false);
+  c.handlers.set('sync.rows', receive);
+  assert.equal(c.h.chats.get(room.id)?.settings.anchorId, task.messageId);
+  assert.equal(c.h.chats.message(task.messageId!), undefined);
+  net.up = true;
+  a.h.chats.send({ conversationId: room.id, authorId: 'ag_mara', body: 'Keep this decision' });
+  await settle();
+  assert.equal(c.h.chats.messages(room.id).length, 1);
+  net.pcs.delete(a.id); // Neither a reverse sync nor a repair from the originating PC is possible.
+  link(b, c);
+  b.h.tasks.remove(task.id, 'human');
+  await settle();
+  assert.ok(c.stamps.get('messages/' + task.messageId)?.gone);
+  const children = nestChats(c.h.chats.list()).find(node => node.chat.id === chat.id)?.children;
+  assert.deepEqual(children?.map(child => child.id), [room.id]);
+  assert.deepEqual(c.h.chats.messages(room.id).map(message => message.body), ['Keep this decision']);
+});

@@ -25,6 +25,7 @@
 import type { RuntimeServices, Wake, WakeRequest } from '../../contracts.ts';
 import type { EventName } from '../../../shared/api/events.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { keepThreadsOf } from '../../chat/children.ts';
 import { chatWakeKey, deliverHandedOver } from '../../chat/delivery-route.ts';
 import { DevicesRepo } from '../repo.ts';
 import { asPerson, goesBack, heldStatus, markOrigin, moveStatus, noteSent, ownTodos, takenFrom, theirMaker, type StatusMove } from './employee.ts';
@@ -324,6 +325,9 @@ export class RowSync {
         const existed = this.apply(item, ctx, self, Boolean(record?.joinedAs));
         if (existed !== undefined) applied.push({ item, existed, ctx });
       }
+      // A missing anchor has no message row to drop, but its discussion may already have arrived.
+      const missing = applied.filter(({ item, existed }) => !existed && item.gone && item.t === 'messages');
+      keepThreadsOf(this.s, missing.map(({ item }) => item.id));
     });
     for (const { item, existed, ctx } of applied) {
       if (item.gone) continue;
