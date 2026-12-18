@@ -88,14 +88,16 @@ export function setParent(s: ChildDeps, chatId: string, parentId: string | null,
 }
 
 /**
- * After message `message` was deleted: its thread stays reachable as a plain sub-chat – under the message's chat, or
+ * After message `message` was deleted: each thread stays reachable as a separate sub-chat – under the message's chat, or
  * beside it when that chat is itself a sub-chat (one level). No thread: nothing happens.
  */
 export function keepThreadOf(s: ChildDeps, message: Pick<Message, 'id' | 'conversationId'>): void {
-  const threadId = threadOf(s, message.id);
-  if (!threadId) return;
+  const rooms = s.db.all<{ id: string }>(`SELECT id FROM conversations WHERE json_extract(settings, '$.anchorId') = ?`, [message.id]);
+  if (!rooms.length) return;
   const parentOfChat = s.chats.get(message.conversationId)?.settings.parentId;
-  s.chats.update(threadId, { settings: { anchorId: undefined, ...(parentOfChat ? { parentId: parentOfChat } : {}) } }, SYSTEM_ID);
+  for (const room of rooms) {
+    s.chats.update(room.id, { settings: { anchorId: undefined, ...(parentOfChat ? { parentId: parentOfChat } : {}) } }, SYSTEM_ID);
+  }
 }
 
 /**

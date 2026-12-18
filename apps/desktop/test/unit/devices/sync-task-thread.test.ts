@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { link, makePc, Net, settle } from './sync-net.ts';
+import { nestChats } from '../../../src/ui/chat/list-order.ts';
 import { openThread } from '../../../src/runtime/chat/children.ts';
 import { taskThread } from '../../../src/runtime/tasks/thread.ts';
 
@@ -68,6 +69,16 @@ test('different audiences keep separate histories after reconnect', async () => 
     const expected = roster.includes('ag_max') ? left.id : right.id;
     assert.equal(inChat(pc).id, expected);
     assert.equal(taskThread(pc.h, pc.h.tasks.get(task.id)!, chat.id, task.messageId!, roster).id, expected);
+  }
+  a.h.tasks.remove(task.id, 'human');
+  await settle();
+  for (const pc of [a, b]) {
+    const rows = pc.h.chats.list();
+    const tree = nestChats(rows);
+    assert.deepEqual(tree.find(node => node.chat.id === chat.id)?.children.map(c => c.id).sort(), [left.id, right.id].sort());
+    assert.deepEqual(pc.h.chats.messages(left.id).map(m => m.body), ['Team']);
+    assert.deepEqual(pc.h.chats.messages(right.id).map(m => m.body), ['Restricted']);
+    assert.ok(!pc.h.chats.members(right.id).some(m => m.memberId === 'ag_max'));
   }
 });
 
