@@ -31,6 +31,7 @@ import { DevicesRepo } from '../repo.ts';
 import { asPerson, goesBack, heldStatus, markOrigin, moveStatus, noteSent, ownTodos, takenFrom, theirMaker, type StatusMove } from './employee.ts';
 import { homeElsewhere, linkOf, links, ownWake, selfId } from './home.ts';
 import { compared, placeSchedules, readRow, TABLE, TABLES, upsert, type Apply, type Wire } from './tables.ts';
+import { byOrder, chunks, keyOf, valid } from './row-wire.ts';
 import { hashOf, wins, type Stamp, type Stamps } from './stamps.ts';
 
 /**
@@ -57,35 +58,9 @@ export const FLUSH_MS = 300;
 const UNSENT: ReadonlyArray<readonly [string, string]> = [['files', '1'], ['accounts', "t.detected = 1 AND t.auth = 'cli'"], ['knowledge', '1']];
 /** A stored file's id (a sha256) in a row's text. */
 const FILE_ID = /\b[a-f0-9]{64}\b/g;
-const keyOf = (name: string) => TABLE.get(name)?.key ?? 'id';
-/** Characters of one call (the channel takes frames up to 8 MiB). */
-const MAX_CALL = 1_000_000;
 const PAGE = 200;
-const ORDER = new Map(TABLES.map((table, index) => [table.name, index]));
-
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 
-function chunks(items: Item[]): Item[][] {
-  const out: Item[][] = [];
-  let current: Item[] = [];
-  let size = 0;
-  for (const item of items) {
-    const length = JSON.stringify(item).length;
-    if (current.length && size + length > MAX_CALL) { out.push(current); current = []; size = 0; }
-    current.push(item);
-    size += length;
-  }
-  if (current.length) out.push(current);
-  return out;
-}
-
-function valid(item: unknown): item is Item {
-  const value = item as Item;
-  return Boolean(value) && typeof value.t === 'string' && TABLE.has(value.t) && typeof value.id === 'string' && value.id.length <= 200
-    && typeof value.at === 'number' && (value.gone === true || (Boolean(value.row) && typeof value.row === 'object' && value.row![keyOf(value.t)] === value.id));
-}
-
-const byOrder = (a: Item, b: Item) => (ORDER.get(a.t)! - ORDER.get(b.t)!) || (Number(a.row?.created_at ?? 0) - Number(b.row?.created_at ?? 0));
 const request = (wake: Wake): WakeRequest => ({ agentId: wake.agentId, reason: wake.reason, conversationId: wake.conversationId, taskId: wake.taskId, note: wake.note, origin: wake.origin });
 
 export class RowSync {
