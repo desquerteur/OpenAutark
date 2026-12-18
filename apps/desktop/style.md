@@ -181,3 +181,5 @@ Use the existing own-message bubble, clock and muted 12px status row; place Revi
 
 ### Task discussions (#53)
 Under the short reply, a standard text button opens the task card’s thread. Beside it the audience uses 12px muted text, wrapping with a 4px row gap and an 8px column gap. Standard focus token, 2px outline and offset; 44px minimum touch height. The chat side panel and phone sheet are unchanged. No extra badges or timeline copies.
+
+The expanded original task card uses the same thread button, including compact cards. Append a muted reply count and last author only for one unambiguous matching audience. No count for other rosters, moved references or hidden rooms.

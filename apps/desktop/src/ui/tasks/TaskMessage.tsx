@@ -28,6 +28,7 @@ import { canOpenChat, openTask, openTaskDetail } from './jump.ts';
 import { waitingLine } from './waiting.ts';
 import { isReference } from './center-model.ts';
 import { compactState, isCompact } from './compact-task.ts';
+import { TaskThread } from './TaskThread.tsx';
 import { taskMenu } from './task-menu.ts';
 
 function Bubble(props: { task: TaskView; message: Message }) {
@@ -77,6 +78,7 @@ function BubbleBody(props: { task: TaskView; message: Message }) {
       <NotesClamp text={task.notes} />
       <StepList task={task} />
       <ResultView task={task} />
+      {task.messageId === message.id && task.conversationId === message.conversationId && <TaskThread key={task.id} task={task} />}
       <div class="task-bubble-foot">
         <span class="muted" title={fullDate(message.createdAt)}>{author ? `${author} · ` : ''}{time(message.createdAt)}</span>
         <button type="button" class="text-button" onClick={() => openTaskDetail(task.id)}>Open in Work</button>

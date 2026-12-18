@@ -54,6 +54,7 @@ import { burstView, isQuietLine, quietLineText } from './message-rows.ts';
 import { messageModelTag } from './model-tag-view.ts';
 import { temperatureTitle } from './live-text.ts';
 import { ModelTagMark } from './ModelTagMark.tsx';
+import { singleThread } from './thread-index.ts';
 import { threadLine, threadsByAnchor } from './threads.ts';
 import { chatPanel, chatThread, toggleThread } from '../lib/shell-state.ts';
 import { canSaveFrom, keysIn, keysLine, maskedBody, saveAsSecret } from './message-keys.ts';
@@ -124,7 +125,9 @@ function KeysLine(props: { message: Message; count: number; shown: boolean; onSh
 
 /** B-078: the quiet line under a message that has a thread – it opens or closes the thread in the side panel. */
 function ThreadLink(props: { message: Message }) {
-  const thread = threadsByAnchor.value.get(props.message.id);
+  // Task cards use TaskThread and its checked RPC, never a direct panel toggle.
+  if (props.message.kind === 'task') return null;
+  const thread = singleThread(threadsByAnchor.value.get(props.message.id));
   const text = thread ? threadLine(thread) : '';
   if (!thread || !text) return null;
   const open = chatPanel.value === 'thread' && chatThread.value === thread.id;

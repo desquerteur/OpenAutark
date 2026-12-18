@@ -4,6 +4,7 @@
 // Owns: finding a message's thread in the store, the line's words and starting one. Never: renders (MessageItem.tsx,
 // ThreadPanel.tsx) or decides members (the runtime does).
 
+import { indexThreads } from './thread-index.ts';
 import { computed } from '@preact/signals';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
@@ -13,11 +14,7 @@ import { toggleThread } from '../lib/shell-state.ts';
 import { toastError } from '../lib/toasts.ts';
 
 /** Every thread in the store by the message it answers. */
-export const threadsByAnchor = computed(() => {
-  const map = new Map<string, ConversationSummary>();
-  for (const chat of conversations.value) if (chat.settings.anchorId && !map.has(chat.settings.anchorId)) map.set(chat.settings.anchorId, chat);
-  return map;
-});
+export const threadsByAnchor = computed(() => indexThreads(conversations.value));
 
 /** A thread (never a chat-list row). */
 export const isThread = (chat: Pick<ConversationSummary, 'settings'>): boolean => Boolean(chat.settings.anchorId);
