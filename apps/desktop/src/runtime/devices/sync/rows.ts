@@ -254,11 +254,13 @@ export class RowSync {
       if (link.kind !== 'ceo' && !table.employee) continue;
       if (!up()) break;
       const take = (id: string, stamp: Stamp | undefined): Item | undefined => {
+        // A deletion learned from owner history has no audience row to check on a later relay.
+        if (stamp?.gone && stamp.ownerOnly && link.kind !== 'ceo') return undefined;
         if (!stamp?.gone) table.settle?.(id, this.s);
         const row = stamp?.gone ? undefined : readRow(this.s, table, id, self);
         if (!row && !stamp?.gone) return undefined;
         if (row && link.kind === 'employee' && !table.employee!(row, link.personId, this.s.db)) return undefined;
-        const item: Item = { t: table.name, id, at: stamp?.at ?? 0, ...(row ? { row } : { gone: true as const }), ...(since === undefined && link.kind !== 'employer' ? { first: true as const } : {}) };
+        const item: Item = { t: table.name, id, at: stamp?.at ?? 0, ...(row ? { row } : { gone: true as const }), ...((since === undefined || stamp?.ownerOnly) && link.kind !== 'employer' ? { first: true as const } : {}) };
         if (link.kind === 'employer') return goesBack(item, peer, this.s.db, this.s.clock.now()) ? item : undefined; // the person's own part that waited for the link
         return link.kind === 'employee' ? asPerson(item, link.personId, true) : item;
       };
@@ -334,7 +336,7 @@ export class RowSync {
     }
     // A person's status change of their task – in a row that won here – runs as one from their phone: its follow-ups and wakes (employee.ts).
     for (const move of moves) if (applied.some(({ item }) => item.t === 'tasks' && item.id === move.id)) moveStatus(this.s, move, person!);
-    for (const { item } of applied) this.send(scoped ? { ...item, origin: from } : item, from);
+    for (const { item } of applied) this.send(scoped ? { ...item, origin: from } : item, from, Boolean(item.first && item.gone));
     if (record?.joinedAs === 'ceo' && applied.some(({ item }) => item.t === 'agents' && item.first)) this.retireSeed(record.pairedAt ?? this.s.clock.now());
     if (!person) for (const wake of Array.isArray(batch.wakes) ? batch.wakes : []) this.wakeHere(wake, from);
     return { ok: true, applied: applied.length };
@@ -380,7 +382,7 @@ export class RowSync {
     try {
       return this.s.db.tx(() => {
         if (item.gone) {
-          this.stamps.set(key, incoming);
+          this.stamps.set(key, item.first ? { ...incoming, ownerOnly: true } : incoming);
           if (existed) table.drop(item.id, ctx);
           return existed;
         }

@@ -18,7 +18,7 @@ import type { Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
 
 /** `r`: the hash of a table's merged part (tables.ts `merged`, the owner's read cursor) – it travels without a new `at`. */
-export interface Stamp { at: number; h: string; gone?: true; r?: string }
+export interface Stamp { at: number; h: string; gone?: true; ownerOnly?: true; r?: string }
 
 const NS = 'sync';
 const SENT = 'sync.sent';

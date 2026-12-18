@@ -48,9 +48,29 @@ test('cursorless removal pages preserve timestamps and stay on owner links', asy
   b.stamps.set('tasks/task_old', { at: 102, h: 'newer' });
   assert.ok(await a.sync.catchUp(b.id, undefined));
   assert.equal(b.stamps.since('messages/', -1).filter(row => row.stamp.gone).length, 205);
-  assert.deepEqual(b.stamps.get('messages/m_99'), removed);
+  assert.deepEqual(b.stamps.get('messages/m_99'), { ...removed, ownerOnly: true });
   assert.equal(b.stamps.get('tasks/task_old')?.h, 'newer');
   net.calls.length = 0;
   assert.ok(await a.sync.catchUp(employee.id, undefined));
   assert.ok(!net.calls.some(call => /m_\d+|task_old/.test(JSON.stringify(call.params))));
+});
+
+test('cursorless deletions stay on owner links when relayed immediately or after a reconnect', async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a');
+  const relay = makePc(net, 'dev_relay');
+  const employee = makePc(net, 'dev_employee');
+  link(a, relay);
+  link(relay, employee, 'per_lena000001');
+  const deleted = { at: 101, h: '', gone: true } as const;
+  a.stamps.set('messages/m_removed', deleted);
+  a.stamps.set('tasks/task_removed', deleted);
+  assert.ok(await a.sync.catchUp(relay.id, undefined));
+  await settle();
+  const leaked = () => net.calls.filter(call => call.to === employee.id && /m_removed|task_removed/.test(JSON.stringify(call.params))).length;
+  assert.ok(relay.stamps.get('messages/m_removed')?.gone);
+  assert.ok(relay.stamps.get('tasks/task_removed')?.gone);
+  assert.equal(leaked(), 0, 'live relay');
+  assert.ok(await relay.sync.catchUp(employee.id, 0));
+  assert.equal(leaked(), 0, 'employee reconnect');
 });
