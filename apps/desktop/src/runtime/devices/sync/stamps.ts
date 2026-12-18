@@ -63,6 +63,15 @@ export class Stamps {
     return { at: (old?.at ?? 0) + 0.5, h, ...(gone ? { gone: true as const } : {}) };
   }
 
+  /** Cursorless owner sync: page deleted ids without loading the entire message history. */
+  removed(table: 'tasks' | 'messages', after: string, limit: number): Array<{ key: string; stamp: Stamp }> {
+    return this.db.all<{ key: string; value: string }>(
+      `SELECT key, value FROM kv WHERE ns = ? AND key > ? AND key < ? AND json_extract(value, '$.gone') = 1
+       ORDER BY key LIMIT ?`,
+      [NS, after || table + '/', table + '0', limit], // '0' immediately follows '/' in binary order
+    ).map(row => ({ key: row.key, stamp: JSON.parse(row.value) as Stamp }));
+  }
+
   /** Keys under `prefix` stored after `after` (this PC's time), oldest first. */
   since(prefix: string, after: number): Array<{ key: string; stamp: Stamp }> {
     return this.db.all<{ key: string; value: string }>(

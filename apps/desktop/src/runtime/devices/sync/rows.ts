@@ -270,6 +270,16 @@ export class RowSync {
         continue;
       }
       if (since === undefined) {
+        // A first link interrupted before saving its cursor may already have sent tasks and cards.
+        // Live rows alone cannot retract them. Never expose unscoped deleted ids to employee PCs.
+        if (link.kind === 'ceo' && (table.name === 'tasks' || table.name === 'messages')) {
+          for (let after = ''; up();) {
+            const page = this.stamps.removed(table.name, after, PAGE);
+            if (!page.length) break;
+            after = page[page.length - 1].key;
+            await flush(page.map(({ key, stamp }) => take(key.slice(table.name.length + 1), stamp)!));
+          }
+        }
         for (let after = 0; up();) {
           const page = this.s.db.all<{ id: string; r: number }>(`SELECT ${keyOf(table.name)} AS id, rowid AS r FROM ${table.name} WHERE rowid > ? ORDER BY rowid LIMIT ?`, [after, PAGE]);
           if (!page.length) break;
