@@ -24,14 +24,15 @@ async function pair() {
   net.up = false;
   const work = (pc: typeof a) => taskThread(pc.h, pc.h.tasks.get(task.id)!, chat.id, task.messageId!, ['ag_max', 'ag_mara']);
   const inChat = (pc: typeof a) => openThread(pc.h, task.messageId!, 'human');
-  const reconnect = async () => {
+  const reconnect = async (since?: number, roomsFirst = false) => {
     await settle();
     net.up = true;
-    assert.ok(await a.sync.catchUp('dev_b', undefined));
-    assert.ok(await b.sync.catchUp('dev_a', undefined));
+    const [first, second] = roomsFirst ? [b, a] : [a, b];
+    assert.ok(await first.sync.catchUp(second.id, since));
+    assert.ok(await second.sync.catchUp(first.id, since));
     await settle();
   };
-  return { a, b, chat, task, plain, work, inChat, reconnect };
+  return { net, a, b, chat, task, plain, work, inChat, reconnect };
 }
 
 for (const entry of ['Work', 'Chat']) {
@@ -85,4 +86,58 @@ test('different audiences keep separate histories after reconnect', async () => 
 test('ordinary messages still get ordinary local thread ids', async () => {
   const { a, b, plain } = await pair();
   assert.notEqual(openThread(a.h, plain.id, 'human').id, openThread(b.h, plain.id, 'human').id);
+});
+
+for (const mode of ['first', 'rooms first', 'deletion first']) {
+  test('offline deletion keeps both audiences visible after two link-ups: ' + mode, async () => {
+    const { a, b, chat, task, work, inChat, reconnect } = await pair();
+    const since = mode === 'first' ? undefined : a.h.clock.now() - 1;
+    const team = work(a);
+    a.h.chats.send({ conversationId: team.id, authorId: 'ag_mara', body: 'Team' });
+    b.h.chats.setMembers(chat.id, { remove: ['ag_max'] }, 'human');
+    const restricted = inChat(b);
+    b.h.chats.send({ conversationId: restricted.id, authorId: 'ag_mara', body: 'Restricted' });
+    a.h.tasks.remove(task.id, 'human');
+    for (let i = 0; i < 2; i++) await reconnect(since, mode !== 'deletion first');
+    // A first snapshot may not carry the removal to B. Check both replicas for a delta.
+    for (const pc of [a, b]) {
+      const { chats } = pc.h;
+      assert.deepEqual(chats.messages(team.id).map(m => m.body), ['Team']);
+      assert.deepEqual(chats.messages(restricted.id).map(m => m.body), ['Restricted']);
+      assert.ok(chats.members(team.id).some(m => m.memberId === 'ag_max' && m.leftAt === undefined));
+      assert.ok(!chats.members(restricted.id).some(m => m.memberId === 'ag_max'));
+      if (pc === a || since !== undefined) assert.equal(chats.message(task.messageId!), undefined);
+      const children = nestChats(chats.list()).find(node => node.chat.id === chat.id)?.children;
+      assert.deepEqual(children?.map(c => c.id).sort(), [team.id, restricted.id].sort(), pc.id);
+    }
+  });
+}
+
+test('a remote deletion detaches a discussion known only on the receiving PC', async () => {
+  const { a, b, chat, task, work, reconnect } = await pair();
+  const since = a.h.clock.now() - 1;
+  const room = work(b);
+  b.h.chats.send({ conversationId: room.id, authorId: 'ag_mara', body: 'Beta' });
+  a.h.tasks.remove(task.id, 'human');
+  await reconnect(since);
+  await reconnect(since);
+  for (const pc of [b, a]) {
+    assert.equal(pc.h.chats.message(task.messageId!), undefined);
+    const children = nestChats(pc.h.chats.list()).find(node => node.chat.id === chat.id)?.children;
+    assert.deepEqual(children?.map(c => c.id), [room.id], pc.id);
+    assert.deepEqual(pc.h.chats.messages(room.id).map(m => m.body), ['Beta']);
+  }
+});
+
+test('first sync keeps a thread when the card arrives later in the snapshot', async () => {
+  const { net, a, task, work } = await pair();
+  const room = work(a);
+  await settle();
+  const c = makePc(net, 'dev_c');
+  link(a, c);
+  net.up = true;
+  assert.ok(await a.sync.catchUp(c.id, undefined));
+  await settle();
+  assert.ok(c.h.chats.message(task.messageId!));
+  assert.equal(c.h.chats.get(room.id)?.settings.anchorId, task.messageId);
 });

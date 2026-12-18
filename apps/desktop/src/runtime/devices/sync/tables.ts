@@ -23,6 +23,8 @@ import type { ConversationSettings } from '../../../shared/model/chat.ts';
 import type { NotesUpdated } from '../../../shared/model/notes.ts';
 import { json, type Db, type Row } from '../../db/database.ts';
 import { mayReadMessage, mayReadTask } from '../../people/access.ts';
+import { keepThreadOf } from '../../chat/children.ts';
+import { Stamps } from './stamps.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
 import { TaskRepo, toTask } from '../../tasks/repo.ts';
@@ -184,7 +186,19 @@ const conversations: Table = {
     }
   },
   drop: (id, { s }) => s.chats.remove(id),
-  emit: (id, { s }) => { if (s.chats.get(id)) s.bus.emit('conversation.upserted', s.chats.summary(id)); },
+  emit: (id, { s }) => {
+    const chat = s.chats.get(id);
+    if (!chat) return;
+    // An offline thread may arrive after its card was deleted here. Only a tombstone proves
+    // deletion: on first sync conversations arrive before their messages. Detach after the
+    // incoming stamp is stored so the repair travels back as a local edit.
+    const { anchorId, parentId } = chat.settings;
+    if (anchorId && parentId && new Stamps(s.db, s.clock).get('messages/' + anchorId)?.gone) {
+      keepThreadOf(s, { id: anchorId, conversationId: parentId });
+      return;
+    }
+    s.bus.emit('conversation.upserted', s.chats.summary(id));
+  },
   employee: (row, personId) => Array.isArray(row.members) && (row.members as Wire[]).some((member) => member.member_id === personId),
 };
 
@@ -336,6 +350,7 @@ const messages: Table = {
     const message = msgs.get(id);
     msgs.delete(id);
     if (!message) return;
+    keepThreadOf(s, message);
     s.bus.emit('message.removed', { id, conversationId: message.conversationId });
     if (s.chats.get(message.conversationId)) s.bus.emit('conversation.upserted', s.chats.summary(message.conversationId));
   },
