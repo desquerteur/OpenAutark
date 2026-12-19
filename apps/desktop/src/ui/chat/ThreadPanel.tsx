@@ -5,7 +5,7 @@
 // Owns: the thread panel's content. Never: the panel frame (ChatSidePanel.tsx) or what a thread is (threads.ts).
 
 import type { Message } from '../../shared/model/chat.ts';
-import { missingReply } from './thread-display.ts';
+import { missingReply, threadTail } from './thread-display.ts';
 import { useEffect } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
 import { activeConversationId, conversationMap, ensureConversation, loadMessages, messagesFor } from '../lib/store.ts';
@@ -46,21 +46,16 @@ export function ThreadPanel(props: { threadId: string }) {
   const beforeSeq = missingReply(target, list.value)?.beforeSeq;
   useEffect(() => {
     tail.value = undefined;
-    if (!beforeSeq) return;
-    let active = true;
-    const updated = rpc.on('message.updated', line => {
-      if (line.conversationId !== threadId || line.seq !== target) return;
-      active = false; // An edit supersedes any older snapshot still in flight.
-      tail.value = line;
-    });
-    const removed = rpc.on('message.removed', ({ id, conversationId }) => {
-      if (conversationId !== threadId) return;
-      if (tail.peek()?.id === id) tail.value = undefined;
-    });
-    void rpc.call('messages.list', { conversationId: threadId, beforeSeq, limit: 1 }).then(([line]) => {
-      if (active && line?.seq === target) tail.value = line;
-    }, error => { if (active) toastError(error, 'Latest reply could not be loaded'); });
-    return () => { active = false; updated(); removed(); };
+    if (!beforeSeq || target === undefined) return;
+    const lookup = threadTail(threadId, target, line => { tail.value = line; });
+    const updated = rpc.on('message.updated', lookup.updated);
+    const removed = rpc.on('message.removed', lookup.removed);
+    void rpc.call('messages.list', { conversationId: threadId, beforeSeq, limit: 1 }).then(lookup.snapshot,
+      error => {
+        if (lookup.pending()) toastError(error, 'Latest reply could not be loaded');
+        lookup.cancel();
+      });
+    return () => { lookup.cancel(); updated(); removed(); };
   }, [threadId, beforeSeq, target]);
   const extra = beforeSeq && tail.value?.conversationId === threadId && tail.value.seq === target ? tail.value : undefined;
   const lastSeq = list.value.length ? list.value[list.value.length - 1].seq : 0;
