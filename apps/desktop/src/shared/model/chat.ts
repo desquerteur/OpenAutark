@@ -66,6 +66,8 @@ export interface ConversationSummary extends Conversation {
   lastPreview?: { authorId: string; text: string; at: number };
   /** B-078, threads only (settings.anchorId): its real replies – finished, non-silent lines that are no status line – and who wrote the last one. */
   replies?: { count: number; authorId?: string };
+  /** Local lookup for the newest posted reply, even when it predates the loaded page in arrival order. */
+  latestReplySeq?: number;
   working: string[]; // agent ids at work for this chat (the agents of `live`)
   openTasks: number;
   draft?: string;

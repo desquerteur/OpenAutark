@@ -39,7 +39,11 @@ export function buildSummaries(
     if (runs.length) summary.live = runs;
     if (unread?.important) summary.importantUnread = unread.important;
     if (last) summary.lastPreview = { authorId: last.authorId, text: last.state === 'streaming' ? '' : previewText(last.body, last.attachments), at: last.createdAt };
-    if (conversation.settings.anchorId) summary.replies = repos.messages.replies(conversation.id); // B-078: the line under its message
+    if (conversation.settings.anchorId) {
+      const { seq, ...replies } = repos.messages.replies(conversation.id);
+      summary.replies = replies;
+      if (seq !== undefined) summary.latestReplySeq = seq;
+    }
     const draft = drafts.get(conversation.id);
     if (draft) summary.draft = draft;
     return summary;

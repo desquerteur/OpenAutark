@@ -159,14 +159,15 @@ export class MessageRepo {
   }
 
   /** B-078: a thread's replies – finished, non-silent lines that are no status line – and the author of the newest. */
-  replies(conversationId: string): { count: number; authorId?: string } {
+  replies(conversationId: string): { count: number; authorId?: string; seq?: number } {
+    // seq is local arrival order. Only the posted time and stable id survive offline merges on every PC.
     const where = `conversation_id = ? AND silent = 0 AND kind != 'status' AND state != 'streaming'`;
-    const row = this.db.get<{ n: number; last: string | null }>(
-      `SELECT COUNT(*) AS n, (SELECT author_id FROM messages WHERE ${where} ORDER BY seq DESC LIMIT 1) AS last FROM messages WHERE ${where}`,
+    const row = this.db.get<{ n: number; author_id: string; seq: number }>(
+      `SELECT author_id, seq, (SELECT COUNT(*) FROM messages WHERE ${where}) AS n
+         FROM messages WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT 1`,
       [conversationId, conversationId],
     );
-    const count = Number(row?.n ?? 0);
-    return row?.last ? { count, authorId: String(row.last) } : { count };
+    return row ? { count: Number(row.n), authorId: row.author_id, seq: Number(row.seq) } : { count: 0 };
   }
 
   /** Streaming rows of this PC (no run, or a run in its own journal) – a synced row of another PC's run is that PC's to end (B-075). */

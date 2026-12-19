@@ -107,7 +107,7 @@ test('Work: one bundled card for one question, one answer for all; linked plan p
     assert.equal(rows.length, 1);
     roomId ??= rows[0].id;
     assert.equal(rows[0].id, roomId);
-    assert.equal((await rpc.call('messages.list', { conversationId: roomId })).length, 0);
+    assert.equal((await rpc.call('messages.list', { conversationId: roomId })).length, width === 360 ? 0 : 2);
     if (shots) await page.screenshot({ path: path.join(shots, 'waveb-thread-' + width + '.png') });
     if (width === 360) {
       await page.locator('.chat-panel.sheet .chat-panel-close').click();
@@ -117,9 +117,27 @@ test('Work: one bundled card for one question, one answer for all; linked plan p
       const action = bubble.locator('.task-thread');
       await action.waitFor();
       assert.ok(await action.evaluate(el => el.scrollWidth <= el.clientWidth));
+      const preview = action.locator('.muted');
+      assert.equal(await preview.innerText(), 'You and ' + agent.name);
+      await rpc.call('messages.send', { conversationId: roomId, body: 'Check the flyer proof' });
+      await until(async () => {
+        const messages = await rpc.call('messages.list', { conversationId: roomId });
+        return messages.some(m => m.authorId === agent.id && m.body.includes('Check the flyer proof'));
+      }, 'a real reply from the synthetic agent');
+      const expected = 'You and ' + agent.name + ' · 2 replies · ' + agent.name;
+      await until(async () => (await preview.innerText()) === expected, 'live count and last author');
+      await action.scrollIntoViewIfNeeded();
+      assert.ok(await action.evaluate(el => el.scrollWidth <= el.clientWidth));
+      if (shots) await page.screenshot({ path: path.join(shots, 'reply-preview-360.png') });
       await action.getByRole('button', { name: 'Open task thread' }).press('Enter');
       await page.locator('.thread-column .composer-area textarea').waitFor();
       assert.deepEqual((await rooms()).map(row => row.id), [roomId]);
+      assert.deepEqual((await rooms())[0].replies, { count: 2, authorId: agent.id });
+      const replies = await rpc.call('messages.list', { conversationId: roomId });
+      const last = replies.find(m => m.authorId === agent.id);
+      const rendered = page.locator('.thread-column article.message');
+      await until(async () => await rendered.count() === 2, 'both replies displayed after reopening');
+      assert.equal(await rendered.last().getAttribute('data-message-id'), last.id);
     }
   }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.isVisible()).setSize(360, 820));

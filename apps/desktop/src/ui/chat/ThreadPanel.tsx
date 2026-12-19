@@ -4,6 +4,8 @@
 // the thread's event topic subscribed while it shows and marks it read.
 // Owns: the thread panel's content. Never: the panel frame (ChatSidePanel.tsx) or what a thread is (threads.ts).
 
+import type { Message } from '../../shared/model/chat.ts';
+import { missingReply } from './thread-display.ts';
 import { useEffect } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
 import { activeConversationId, conversationMap, ensureConversation, loadMessages, messagesFor } from '../lib/store.ts';
@@ -37,6 +39,30 @@ export function ThreadPanel(props: { threadId: string }) {
     return () => { if (activeConversationId.peek() !== threadId) rpc.unsubscribe([topic]); };
   }, [threadId]);
 
+  // The latest reply by posted time can be outside this PC's newest sequence page.
+  // Never insert it into the store: doing so would skip intervening pages on scroll.
+  const tail = useSignal<Message | undefined>(undefined);
+  const target = thread?.latestReplySeq;
+  const beforeSeq = missingReply(target, list.value)?.beforeSeq;
+  useEffect(() => {
+    tail.value = undefined;
+    if (!beforeSeq) return;
+    let active = true;
+    const updated = rpc.on('message.updated', line => {
+      if (line.conversationId !== threadId || line.seq !== target) return;
+      active = false; // An edit supersedes any older snapshot still in flight.
+      tail.value = line;
+    });
+    const removed = rpc.on('message.removed', ({ id, conversationId }) => {
+      if (conversationId !== threadId) return;
+      if (tail.peek()?.id === id) tail.value = undefined;
+    });
+    void rpc.call('messages.list', { conversationId: threadId, beforeSeq, limit: 1 }).then(([line]) => {
+      if (active && line?.seq === target) tail.value = line;
+    }, error => { if (active) toastError(error, 'Latest reply could not be loaded'); });
+    return () => { active = false; updated(); removed(); };
+  }, [threadId, beforeSeq, target]);
+  const extra = beforeSeq && tail.value?.conversationId === threadId && tail.value.seq === target ? tail.value : undefined;
   const lastSeq = list.value.length ? list.value[list.value.length - 1].seq : 0;
   useEffect(() => {
     if (!thread || !lastSeq || !(thread.unread > 0) || document.visibilityState !== 'visible') return;
@@ -48,7 +74,7 @@ export function ThreadPanel(props: { threadId: string }) {
   return (
     <section class="chat-column thread-column" aria-label="Thread">
       {parentId && anchorId && <div class="thread-anchor"><ReplyQuote conversationId={parentId} messageId={anchorId} /></div>}
-      <MessageList conversationId={threadId} loading={loading.value && !list.value.length} />
+      <MessageList thread={{ extra }} conversationId={threadId} loading={loading.value && !list.value.length} />
       <Composer chat={thread} />
     </section>
   );

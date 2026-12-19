@@ -103,6 +103,7 @@ test('a thread counts its real replies – no status line, no silent or streamin
   assert.deepEqual(replies(), { count: 0 }, 'empty: no line under the message');
   h.chats.send({ conversationId: thread.id, body: 'I do', authorId: 'ag_tom' });
   h.chats.status(thread.id, { type: 'note', text: 'Assigned to Tom: Book the band' }, { authorId: SYSTEM_ID });
+  h.clock.advance(1); // The human reply has a later timestamp, not just a later local sequence.
   h.chats.send({ conversationId: thread.id, body: 'Thanks', authorId: HUMAN_ID, authorKind: 'human' });
   h.chats.status(thread.id, { type: 'note', text: 'Done: Book the band' }, { authorId: SYSTEM_ID });
   assert.deepEqual(replies(), { count: 2, authorId: HUMAN_ID }, 'two replies, the person last – status lines never count');

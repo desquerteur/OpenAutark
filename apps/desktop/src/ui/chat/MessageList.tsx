@@ -11,6 +11,8 @@
 // Owns: windowing, scroll anchoring, the divider's place and the pill count.
 // Never: message markup (MessageItem), the grouping into rows (message-rows.ts) or what counts as new (catch-up.ts).
 
+import type { Message } from '../../shared/model/chat.ts';
+import { threadDisplay } from './thread-display.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { VNode } from 'preact';
 import { agentMap, conversationMap, historyComplete, loadOlder, messagesFor, systemInfo } from '../lib/store.ts';
@@ -36,9 +38,10 @@ function elementFor(root: HTMLElement, rows: Row[], messageId: string): Element 
   return find(messageId) ?? (line ? find(line) : null);
 }
 
-export function MessageList(props: { conversationId: string; loading: boolean; start?: CatchUpStart | null }) {
+export function MessageList(props: { conversationId: string; loading: boolean; start?: CatchUpStart | null; thread?: { extra: Message | undefined } }) {
   const { conversationId } = props;
-  const list = messagesFor(conversationId).value;
+  const arrivals = messagesFor(conversationId).value;
+  const list = props.thread ? threadDisplay(arrivals, props.thread.extra) : arrivals;
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   /** scrollTop at the last scroll event: only a move up (the person, or a jump) leaves the bottom. */
@@ -54,7 +57,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const start = Math.max(0, list.length - windowSize);
   const visible = list.slice(start);
   const rows = groupRows(visible);
-  const lastSeq = list.length ? list[list.length - 1].seq : 0;
+  const lastSeq = arrivals.at(-1)?.seq ?? 0;
   const info = catchUp(list, props.start);
   const self = systemInfo.value?.deviceId;
   const known = agentMap.value;
@@ -71,7 +74,8 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     let count = 0;
     if (el && !atBottom.current) {
       const limit = el.getBoundingClientRect().bottom;
-      for (let i = visible.length - 1; i >= 0 && visible[i].seq > seen.current; i--) {
+      for (let i = visible.length - 1; i >= 0; i--) {
+        if (visible[i].seq <= seen.current && !props.thread) break;
         if (!isNew(visible[i], seen.current)) continue;
         const node = el.querySelector(`[data-message-id="${CSS.escape(visible[i].id)}"]`);
         if (!node) continue;
